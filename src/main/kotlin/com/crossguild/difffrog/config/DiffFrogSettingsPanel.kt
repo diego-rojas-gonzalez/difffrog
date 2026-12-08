@@ -1,10 +1,20 @@
 package com.crossguild.difffrog.config
 
 import com.crossguild.difffrog.presentation.DisplayFormat
+import com.intellij.icons.AllIcons
+import com.intellij.ide.DataManager
+import com.intellij.openapi.actionSystem.AnAction
+import com.intellij.openapi.actionSystem.AnActionEvent
+import com.intellij.openapi.actionSystem.DefaultActionGroup
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.ComboBox
 import com.intellij.openapi.ui.Messages
+import com.intellij.openapi.ui.popup.JBPopupFactory
 import com.intellij.ui.CollectionListModel
+import com.intellij.ui.TextFieldWithAutoCompletion
+import com.intellij.ui.TextFieldWithAutoCompletionWithBrowseButton
+import com.intellij.openapi.editor.event.DocumentEvent
+import com.intellij.openapi.editor.event.DocumentListener
 import com.intellij.ui.ToolbarDecorator
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBList
@@ -17,8 +27,8 @@ import javax.swing.*
 
 class DiffFrogSettingsPanel(private val project: Project? = null) {
     val mainPanel: JPanel
-    private val branchCombo = ComboBox<String>().apply {
-        isEditable = true
+    private val branchCombo = TextFieldWithAutoCompletionWithBrowseButton(project).apply {
+        setButtonIcon(AllIcons.Vcs.Branch)
     }
     private val txtMaxLines = JBTextField()
     private val delaySlider = JSlider(0, 2, 1).apply {
@@ -30,7 +40,7 @@ class DiffFrogSettingsPanel(private val project: Project? = null) {
         paintLabels = true
         snapToTicks = true
     }
-    private val formatCombo = ComboBox(DisplayFormat.values())
+    private val formatCombo = ComboBox(DisplayFormat.entries.toTypedArray())
     private val chkShowIcons = JCheckBox("Show status icons (⚠️, 🌿)")
     private val chkIncludeUntracked = JCheckBox("Include untracked files")
 
@@ -42,15 +52,18 @@ class DiffFrogSettingsPanel(private val project: Project? = null) {
     }
 
     init {
-        // Cargar ramas si el proyecto está disponible
         project?.let { p ->
             val repo = GitRepositoryManager.getInstance(p).repositories.firstOrNull()
             repo?.let { r ->
                 val localBranches = r.branches.localBranches.map { it.name }
                 val remoteBranches = r.branches.remoteBranches.map { it.name }
                 val allBranches = (localBranches + remoteBranches).distinct().sorted()
-                allBranches.forEach { branchCombo.addItem(it) }
+                branchCombo.childComponent.setVariants(allBranches)
             }
+        }
+        
+        branchCombo.addActionListener {
+            showBranchPopup()
         }
 
         val decorator = ToolbarDecorator.createDecorator(excludedList)
@@ -103,15 +116,12 @@ class DiffFrogSettingsPanel(private val project: Project? = null) {
             .addComponentFillVertically(JPanel(), 0)
             .panel
 
-        // Listener para el editor del ComboBox
-        val editorComponent = branchCombo.editor.editorComponent
-        if (editorComponent is JTextField) {
-            editorComponent.document.addDocumentListener(object : com.intellij.ui.DocumentAdapter() {
-                override fun textChanged(e: javax.swing.event.DocumentEvent) = updatePreview()
-            })
-        }
-        
-        branchCombo.addActionListener { updatePreview() }
+        branchCombo.childComponent.addDocumentListener(object : DocumentListener {
+            override fun documentChanged(e: DocumentEvent) {
+                updatePreview()
+            }
+        })
+
         txtMaxLines.document.addDocumentListener(object : com.intellij.ui.DocumentAdapter() {
             override fun textChanged(e: javax.swing.event.DocumentEvent) = updatePreview()
         })
@@ -123,7 +133,7 @@ class DiffFrogSettingsPanel(private val project: Project? = null) {
     }
 
     fun applyConfig(config: DiffFrogConfig) {
-        branchCombo.setSelectedItem(config.targetBranch)
+        branchCombo.text = config.targetBranch
         txtMaxLines.text = config.maxLines.toString()
         delaySlider.value = config.delayLevel
         formatCombo.selectedItem = config.displayFormat
@@ -134,7 +144,7 @@ class DiffFrogSettingsPanel(private val project: Project? = null) {
     }
 
     fun getConfig(): DiffFrogConfig {
-        val target = branchCombo.editor.item?.toString()?.trim() ?: "develop"
+        val target = branchCombo.text.trim().ifEmpty { "develop" }
         return DiffFrogConfig(
             targetBranch = target,
             maxLines = txtMaxLines.text.toIntOrNull() ?: 420,
@@ -147,7 +157,7 @@ class DiffFrogSettingsPanel(private val project: Project? = null) {
     }
 
     fun isModified(config: DiffFrogConfig): Boolean {
-        val target = branchCombo.editor.item?.toString()?.trim() ?: "develop"
+        val target = branchCombo.text.trim().ifEmpty { "develop" }
         return target != config.targetBranch ||
                 txtMaxLines.text != config.maxLines.toString() ||
                 delaySlider.value != config.delayLevel ||
@@ -157,5 +167,44 @@ class DiffFrogSettingsPanel(private val project: Project? = null) {
                 (0 until excludedListModel.size).map { excludedListModel.getElementAt(it) } != config.excludedPatterns
     }
 
-    fun getPreferredFocusedComponent(): JComponent = branchCombo
+    fun getPreferredFocusedComponent(): JComponent = branchCombo.childComponent
+
+    private fun showBranchPopup() {
+        val p = project ?: return
+        val repo = git4idea.repo.GitRepositoryManager.getInstance(p).repositories.firstOrNull() ?: return
+
+        val group = DefaultActionGroup()
+
+        val localBranches = repo.branches.localBranches.sortedBy { it.name }
+        if (localBranches.isNotEmpty()) {
+            group.addSeparator("Local Branches")
+            for (branch in localBranches) {
+                group.add(object : AnAction(branch.name, null, AllIcons.Vcs.Branch) {
+                    override fun actionPerformed(e: AnActionEvent) {
+                        branchCombo.text = branch.name
+                    }
+                })
+            }
+        }
+
+        val remoteBranches = repo.branches.remoteBranches.sortedBy { it.name }
+        if (remoteBranches.isNotEmpty()) {
+            group.addSeparator("Remote Branches")
+            for (branch in remoteBranches) {
+                group.add(object : AnAction(branch.name, null, AllIcons.Vcs.Branch) {
+                    override fun actionPerformed(e: AnActionEvent) {
+                        branchCombo.text = branch.name
+                    }
+                })
+            }
+        }
+
+        JBPopupFactory.getInstance().createActionGroupPopup(
+            "Select Target Branch",
+            group,
+            DataManager.getInstance().getDataContext(branchCombo),
+            JBPopupFactory.ActionSelectionAid.SPEEDSEARCH,
+            true
+        ).showUnderneathOf(branchCombo)
+    }
 }

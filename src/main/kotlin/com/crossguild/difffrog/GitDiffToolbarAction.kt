@@ -63,6 +63,7 @@ class GitDiffToolbarAction : AnAction(), CustomComponentAction {
     private class DiffFrogToolbarPanel : JPanel(GridBagLayout()), Disposable {
         private var config = DiffFrogConfigService.getInstance().loadConfig()
         private var project: Project? = null
+        private var listenersDisposable: Disposable? = null
 
         private var displayedAdded = 0
         private var displayedDeleted = 0
@@ -117,9 +118,16 @@ class GitDiffToolbarAction : AnAction(), CustomComponentAction {
 
         override fun addNotify() {
             super.addNotify()
+            
             project = CommonDataKeys.PROJECT.getData(DataManager.getInstance().getDataContext(this))
             val p = project ?: return
-            val connection = p.messageBus.connect(this)
+
+            listenersDisposable?.let { Disposer.dispose(it) }
+            val disposable = Disposer.newDisposable("DiffFrogToolbarListeners").also { listenersDisposable = it }
+            // Note: We don't register 'this' with project here to avoid multiple registrations.
+            // The toolbar container handles component disposal.
+
+            val connection = p.messageBus.connect(disposable)
             connection.subscribe(DiffUpdateListener.TOPIC, object : DiffUpdateListener {
                 override fun onDiffUpdated(added: Int, deleted: Int) {
                     targetAdded = added
@@ -130,7 +138,7 @@ class GitDiffToolbarAction : AnAction(), CustomComponentAction {
                 }
             })
 
-            val appConnection = ApplicationManager.getApplication().messageBus.connect(this)
+            val appConnection = ApplicationManager.getApplication().messageBus.connect(disposable)
             appConnection.subscribe(
                 com.crossguild.difffrog.config.DiffFrogConfigListener.TOPIC,
                 object : com.crossguild.difffrog.config.DiffFrogConfigListener {
@@ -147,12 +155,14 @@ class GitDiffToolbarAction : AnAction(), CustomComponentAction {
             displayedAdded = targetAdded
             displayedDeleted = targetDeleted
             updateLabelText(targetAdded, targetDeleted)
-            Disposer.register(p, this)
         }
 
         override fun removeNotify() {
             super.removeNotify()
-            Disposer.dispose(this)
+            listenersDisposable?.let {
+                Disposer.dispose(it)
+                listenersDisposable = null
+            }
         }
 
         private fun updateLabelText(added: Int, deleted: Int) {
