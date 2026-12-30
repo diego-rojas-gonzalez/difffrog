@@ -8,11 +8,11 @@ import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.DefaultActionGroup
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.ComboBox
+import com.intellij.openapi.ui.ComponentWithBrowseButton
 import com.intellij.openapi.ui.Messages
 import com.intellij.openapi.ui.popup.JBPopupFactory
 import com.intellij.ui.CollectionListModel
 import com.intellij.ui.TextFieldWithAutoCompletion
-import com.intellij.ui.TextFieldWithAutoCompletionWithBrowseButton
 import com.intellij.openapi.editor.event.DocumentEvent
 import com.intellij.openapi.editor.event.DocumentListener
 import com.intellij.ui.ToolbarDecorator
@@ -27,7 +27,8 @@ import javax.swing.*
 
 class DiffFrogSettingsPanel(private val project: Project? = null) {
     val mainPanel: JPanel
-    private val branchCombo = TextFieldWithAutoCompletionWithBrowseButton(project).apply {
+    private val branchField = TextFieldWithAutoCompletion.create(project, emptyList(), false, null)
+    private val branchCombo = ComponentWithBrowseButton(branchField, null).apply {
         setButtonIcon(AllIcons.Vcs.Branch)
     }
     private val txtMaxLines = JBTextField()
@@ -58,7 +59,7 @@ class DiffFrogSettingsPanel(private val project: Project? = null) {
                 val localBranches = r.branches.localBranches.map { it.name }
                 val remoteBranches = r.branches.remoteBranches.map { it.name }
                 val allBranches = (localBranches + remoteBranches).distinct().sorted()
-                branchCombo.childComponent.setVariants(allBranches)
+                branchField.setVariants(allBranches)
             }
         }
         
@@ -116,7 +117,7 @@ class DiffFrogSettingsPanel(private val project: Project? = null) {
             .addComponentFillVertically(JPanel(), 0)
             .panel
 
-        branchCombo.childComponent.addDocumentListener(object : DocumentListener {
+        branchField.addDocumentListener(object : DocumentListener {
             override fun documentChanged(e: DocumentEvent) {
                 updatePreview()
             }
@@ -133,7 +134,7 @@ class DiffFrogSettingsPanel(private val project: Project? = null) {
     }
 
     fun applyConfig(config: DiffFrogConfig) {
-        branchCombo.text = config.targetBranch
+        branchField.text = config.targetBranch
         txtMaxLines.text = config.maxLines.toString()
         delaySlider.value = config.delayLevel
         formatCombo.selectedItem = config.displayFormat
@@ -144,7 +145,7 @@ class DiffFrogSettingsPanel(private val project: Project? = null) {
     }
 
     fun getConfig(): DiffFrogConfig {
-        val target = branchCombo.text.trim().ifEmpty { "develop" }
+        val target = branchField.text.trim().ifEmpty { "develop" }
         return DiffFrogConfig(
             targetBranch = target,
             maxLines = txtMaxLines.text.toIntOrNull() ?: 420,
@@ -157,7 +158,7 @@ class DiffFrogSettingsPanel(private val project: Project? = null) {
     }
 
     fun isModified(config: DiffFrogConfig): Boolean {
-        val target = branchCombo.text.trim().ifEmpty { "develop" }
+        val target = branchField.text.trim().ifEmpty { "develop" }
         return target != config.targetBranch ||
                 txtMaxLines.text != config.maxLines.toString() ||
                 delaySlider.value != config.delayLevel ||
@@ -167,7 +168,7 @@ class DiffFrogSettingsPanel(private val project: Project? = null) {
                 (0 until excludedListModel.size).map { excludedListModel.getElementAt(it) } != config.excludedPatterns
     }
 
-    fun getPreferredFocusedComponent(): JComponent = branchCombo.childComponent
+    fun getPreferredFocusedComponent(): JComponent = branchField
 
     private fun showBranchPopup() {
         val p = project ?: return
@@ -181,7 +182,7 @@ class DiffFrogSettingsPanel(private val project: Project? = null) {
             for (branch in localBranches) {
                 group.add(object : AnAction(branch.name, null, AllIcons.Vcs.Branch) {
                     override fun actionPerformed(e: AnActionEvent) {
-                        branchCombo.text = branch.name
+                        branchField.text = branch.name
                     }
                 })
             }
@@ -193,7 +194,7 @@ class DiffFrogSettingsPanel(private val project: Project? = null) {
             for (branch in remoteBranches) {
                 group.add(object : AnAction(branch.name, null, AllIcons.Vcs.Branch) {
                     override fun actionPerformed(e: AnActionEvent) {
-                        branchCombo.text = branch.name
+                        branchField.text = branch.name
                     }
                 })
             }

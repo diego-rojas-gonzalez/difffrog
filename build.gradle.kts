@@ -1,3 +1,5 @@
+import org.jetbrains.intellij.platform.gradle.IntelliJPlatformType
+
 plugins {
     id("java")
     id("org.jetbrains.kotlin.jvm") version "2.1.0"
@@ -5,7 +7,7 @@ plugins {
 }
 
 group = "com.crossguild"
-version = "1.2.1"
+version = "1.2.2"
 
 repositories {
     mavenCentral()
@@ -49,7 +51,12 @@ intellijPlatform {
 
     pluginVerification {
         ides {
+            // recommended() only lists IntelliJ IDEA Community, which ends at 2025.2.
             recommended()
+            // Unified IntelliJ IDEA releases, the ones Marketplace checks new uploads against.
+            create(IntelliJPlatformType.IntellijIdea, "2025.3.6.4")
+            create(IntelliJPlatformType.IntellijIdea, "2026.2.7")
+            create(IntelliJPlatformType.IntellijIdea, "2026.3.2")
         }
     }
 }
